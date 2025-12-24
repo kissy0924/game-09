@@ -60,10 +60,9 @@
   .small{font-size:12px;color:rgba(230,238,248,0.75)}
   .overlay{ position:relative; margin-top:8px; }
 
-  /* ======= 重要：スマホでも遊びやすい固定表示 =======
+  /* 重要：スマホでも遊びやすい固定表示
      - 横幅：画面いっぱい
      - 縦幅：画面の 2/3（66vh）
-     - ボタン/仮想スティック無し（ドラッグ移動 + オート連射）
   */
   canvas{
     width:100%;
@@ -127,7 +126,7 @@
       <div class="centerText" id="centerText" style="display:none;pointer-events:auto;">
         <div id="message" style="background:rgba(0,0,0,0.55);padding:16px;border-radius:10px;min-width:min(420px, 88vw);">
           <h2 id="centerTitle" style="margin:0 0 8px 0">Ready?</h2>
-          <p id="centerDesc" style="margin:0 0 12px 0">スタートを押す</p>
+          <p id="centerDesc" style="margin:0 0 12px 0; white-space:pre-line;">スタートを押す</p>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
             <button id="startBtn" class="button">スタート</button>
             <button id="restartBtn" class="button" style="display:none;background:var(--danger);color:white;">リスタート</button>
@@ -137,18 +136,18 @@
     </div>
 
     <div class="footer">
-      <div class="small">敵は出現するたびに少し強くなります。倒すとスコアアップ！</div>
+      <div class="small">敵を全部倒したらクリア！</div>
       <div class="small">操作：1本指でドラッグ移動（どこを触ってもOK）</div>
     </div>
   </div>
 
 <script>
 /* -------------------------------
-  シンプル撃ち合いゲーム（スマホ対応）最終版 v3
-  追加要望対応：
-  - 円（アリーナ）は 5秒ごとに縮小、12段階で「2キャラ分くらいの円」になったら停止
-  - 敵数を増加
-  - 敵HPをランダムで「1発 / 5発 / 10発」で倒せる3種類に
+  シンプル撃ち合いゲーム（スマホ対応）最終版 v4
+  - ②案：初期アリーナ半径を viewport 基準に（スマホでもPC同等の見え方）
+  - 円（アリーナ）：5秒ごとに縮小、12段階で「2キャラ分くらいの円」になったら停止
+  - 敵HP：ランダムで「1発 / 3発 / 5発」で倒せる3種類
+  - 敵を全滅（出現予定分を全部倒す）で「ゲームクリア」→ タップで再スタート
   - 操作：ボタン/仮想スティック無し（ドラッグ移動）
   - 攻撃：オート連射
 ---------------------------------*/
@@ -176,23 +175,27 @@
     if (canvas.width !== needW || canvas.height !== needH) {
       canvas.width = needW;
       canvas.height = needH;
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     }
+    // 以後の描画座標は「CSS px」を使う（内部はDPRに合わせて拡大）
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
   window.addEventListener('resize', resizeCanvasToDisplaySize);
   resizeCanvasToDisplaySize();
+
+  function logicalSize(){
+    return { w: canvas.clientWidth, h: canvas.clientHeight };
+  }
 
   // ====== ゲーム状態 ======
   let lastTime = 0;
   let running = false;
   let score = 0;
 
-  // 出現制の「全滅でクリア」
-  const TOTAL_ENEMIES = 140;  // ★敵数を増やす（好みで調整）
+  const TOTAL_ENEMIES = 140;  // 敵数（必要なら調整）
   let spawnedCount = 0;
 
   let spawnTimer = 0;
-  let spawnInterval = 700; // ms（出現間隔）
+  let spawnInterval = 700; // ms
   let difficultyTimer = 0;
   let elapsed = 0;
 
@@ -218,28 +221,29 @@
   const arena = {
     cx: 0,
     cy: 0,
-    r0: 0,
+    r0: 0,      // 初期半径（viewport基準）
     r: 0,
-    rFinal: 0,
+    rFinal: 0,  // 最終半径（2キャラ分くらい）
     steps: 12,
     stepEvery: 5.0, // 秒ごと
   };
 
   function resetArena() {
-    arena.cx = canvas.width / 2;
-    arena.cy = canvas.height / 2;
+    const { w, h } = logicalSize();
+    arena.cx = w / 2;
+    arena.cy = h / 2;
 
-    // フィールド全体を覆う半径（対角線/2）
-    arena.r0 = Math.hypot(canvas.width, canvas.height) / 2;
+    // ②案：viewport基準で「スマホでもPCと同等の見え方」にする
+    const base = Math.max(window.innerWidth, window.innerHeight); // CSS px
+    arena.r0 = base * 0.75;
 
-    // 「2キャラ分くらい」＝ 直径がプレイヤー直径×2 くらい → 半径 = player.r*2
+    // 最終：直径がプレイヤー直径×2 くらい → 半径 = player.r*2
     arena.rFinal = Math.max(player.r * 2, 26);
 
     arena.r = arena.r0;
   }
 
   function updateArenaRadius() {
-    // 5秒ごとに段階的に縮小（12段階で停止）
     const stepIndex = Math.min(arena.steps, Math.floor(elapsed / arena.stepEvery));
     const t = stepIndex / arena.steps; // 0..1
     arena.r = arena.r0 + (arena.rFinal - arena.r0) * t;
@@ -251,8 +255,9 @@
 
   function getCanvasPos(clientX, clientY){
     const rect = canvas.getBoundingClientRect();
-    const x = (clientX - rect.left) * (canvas.width / rect.width) / (window.devicePixelRatio || 1);
-    const y = (clientY - rect.top)  * (canvas.height / rect.height) / (window.devicePixelRatio || 1);
+    // 描画座標はCSS pxで統一しているので、ここもCSS pxでOK
+    const x = (clientX - rect.left);
+    const y = (clientY - rect.top);
     return {x, y};
   }
 
@@ -341,31 +346,28 @@
     return false;
   }
 
+  // ★敵HP：1/3/5発のランダム
   function chooseHitsToKill(){
     const r = Math.random();
-    if(r < 0.55) return 1;      // 1発で死ぬ（多め）
-    if(r < 0.85) return 5;      // 5発
-    return 10;                  // 10発（少なめ）
+    if(r < 0.55) return 1;  // 1発（多め）
+    if(r < 0.85) return 3;  // 3発
+    return 5;               // 5発（少なめ）
   }
 
   function spawnEnemy(wave=1){
-    // アリーナ外周の少し外から出現
     const ang = rand(0, Math.PI*2);
     const spawnR = arena.r + 90;
     const x = arena.cx + Math.cos(ang) * spawnR;
     const y = arena.cy + Math.sin(ang) * spawnR;
 
-    // HPは「1/5/10発」
     const hits = chooseHitsToKill();
     const hp = hits * BULLET_DAMAGE;
 
-    // 見た目/速さ（重い敵ほど遅く/大きく）
-    const speedBase = (hits === 1) ? rand(85, 120) : (hits === 5) ? rand(65, 95) : rand(52, 80);
+    const speedBase = (hits === 1) ? rand(88, 125) : (hits === 3) ? rand(70, 105) : rand(58, 90);
     const speed = speedBase + wave*2;
 
-    const size = (hits === 1) ? 12 : (hits === 5) ? 16 : 20;
-
-    const color = (hits === 1) ? '#ff9f86' : (hits === 5) ? '#ffcc66' : '#ff6b6b';
+    const size = (hits === 1) ? 12 : (hits === 3) ? 16 : 20;
+    const color = (hits === 1) ? '#ff9f86' : (hits === 3) ? '#ffcc66' : '#ff6b6b';
 
     enemies.push({
       x, y,
@@ -445,7 +447,6 @@
   function update(dt, timeMs){
     elapsed += dt;
 
-    // リサイズによる中心ズレ対策
     resetArena();
     updateArenaRadius();
 
@@ -479,7 +480,6 @@
       }
     }
 
-    // 円の外へ出ない
     clampToArena(player);
 
     // ---- オート連射 ----
@@ -508,7 +508,6 @@
       b.y += b.vy * dt;
       b.life -= dt;
 
-      // 円の外に出た弾は消す
       const odx = b.x - arena.cx;
       const ody = b.y - arena.cy;
       const out = Math.hypot(odx, ody) > arena.r + 40;
@@ -527,10 +526,8 @@
 
       if(e.hitTimer > 0) e.hitTimer -= dt;
 
-      // 円へ押し戻す
       clampToArena(e);
 
-      // 弾当たり
       for(let j = bullets.length-1; j>=0; j--){
         const b = bullets[j];
         if(circlesCollide(e, {x:b.x, y:b.y, r:b.r})){
@@ -538,8 +535,7 @@
           bullets.splice(j,1);
           e.hitTimer = 0.10;
           if(e.hp <= 0){
-            // 得点：硬い敵ほど高い
-            const bonus = (e.hitsToKill === 1) ? 1 : (e.hitsToKill === 5) ? 4 : 8;
+            const bonus = (e.hitsToKill === 1) ? 1 : (e.hitsToKill === 3) ? 3 : 6;
             score += bonus;
             enemies.splice(i,1);
             break;
@@ -552,7 +548,7 @@
     for(let i = enemies.length-1;i>=0;i--){
       const e = enemies[i];
       if(circlesCollide(e, player) && player.invuln <= 0){
-        const dmg = (e.hitsToKill === 1) ? 8 : (e.hitsToKill === 5) ? 12 : 16;
+        const dmg = (e.hitsToKill === 1) ? 8 : (e.hitsToKill === 3) ? 12 : 16;
         player.hp -= dmg;
         player.invuln = 0.75;
 
@@ -562,11 +558,10 @@
 
         clampToArena(player);
 
-        // 敵も少し削れる
         e.hp -= BULLET_DAMAGE;
         e.hitTimer = 0.10;
         if(e.hp <= 0){
-          const bonus = (e.hitsToKill === 1) ? 1 : (e.hitsToKill === 5) ? 4 : 8;
+          const bonus = (e.hitsToKill === 1) ? 1 : (e.hitsToKill === 3) ? 3 : 6;
           score += bonus;
           enemies.splice(i,1);
         }
@@ -575,7 +570,7 @@
 
     if(player.invuln > 0) player.invuln -= dt;
 
-    // ---- スポーン（出現予定数に達したら停止） ----
+    // ---- スポーン ----
     spawnTimer += dt * 1000;
     difficultyTimer += dt * 1000;
     const wave = 1 + Math.floor(difficultyTimer / 18000);
@@ -583,8 +578,6 @@
 
     if(spawnedCount < TOTAL_ENEMIES && spawnTimer >= spawnInterval){
       spawnTimer = 0;
-
-      // たまに2体出す（敵数を増やしたい）
       const count = (Math.random() < 0.20) ? 2 : 1;
       for(let k=0;k<count;k++){
         if(spawnedCount < TOTAL_ENEMIES){
@@ -613,24 +606,24 @@
 
   // ====== 描画 ======
   function render(){
-    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const { w, h } = logicalSize();
 
-    // 背景
-    const g = ctx.createLinearGradient(0,0,0,canvas.height);
+    ctx.clearRect(0,0,w,h);
+
+    const g = ctx.createLinearGradient(0,0,0,h);
     g.addColorStop(0, '#06101a');
     g.addColorStop(1, '#031223');
     ctx.fillStyle = g;
-    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillRect(0,0,w,h);
 
-    // アリーナ（円）：外側を暗くする
+    // アリーナ暗幕
     ctx.save();
     ctx.fillStyle = 'rgba(0,0,0,0.40)';
     ctx.beginPath();
-    ctx.rect(0,0,canvas.width,canvas.height);
+    ctx.rect(0,0,w,h);
     ctx.arc(arena.cx, arena.cy, arena.r, 0, Math.PI*2, true);
     ctx.fill('evenodd');
 
-    // 円の境界
     ctx.strokeStyle = 'rgba(88,199,255,0.90)';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -638,7 +631,6 @@
     ctx.stroke();
     ctx.restore();
 
-    // 弾
     for(const b of bullets){
       ctx.beginPath();
       ctx.fillStyle = '#cfefff';
@@ -646,7 +638,6 @@
       ctx.fill();
     }
 
-    // 敵
     for(const e of enemies){
       const hpRatio = Math.max(0, e.hp / e.maxHp);
       ctx.beginPath();
@@ -654,19 +645,16 @@
       ctx.arc(e.x, e.y, e.r, 0, Math.PI*2);
       ctx.fill();
 
-      // HPバー
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.fillRect(e.x - e.r, e.y - e.r - 8, e.r*2, 4);
       ctx.fillStyle = '#6df07e';
       ctx.fillRect(e.x - e.r, e.y - e.r - 8, e.r*2 * hpRatio, 4);
 
-      // 何発敵か（小さく表示）
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
       ctx.font = '11px sans-serif';
       ctx.fillText(e.hitsToKill + 'H', e.x - 10, e.y + 4);
     }
 
-    // プレイヤー（無敵点滅）
     ctx.save();
     if(player.invuln > 0 && Math.floor(player.invuln * 10) % 2 === 0){
       ctx.globalAlpha = 0.45;
@@ -676,7 +664,6 @@
     ctx.arc(player.x, player.y, player.r, 0, Math.PI*2);
     ctx.fill();
 
-    // 銃口
     let tx = aim.x, ty = aim.y;
     const ne = getNearestEnemy();
     const now = performance.now();
@@ -690,7 +677,6 @@
     ctx.fill();
     ctx.restore();
 
-    // HUD
     ctx.fillStyle = 'rgba(255,255,255,0.04)';
     ctx.fillRect(8, 8, 320, 86);
     ctx.fillStyle = '#ffffff';
@@ -699,25 +685,21 @@
     ctx.fillText('HP: ' + Math.max(0, Math.floor(player.hp)), 16, 46);
     ctx.fillText('Auto Fire: ON', 120, 46);
 
-    // 残り（出現予定 + 現在の敵）
     const remaining = Math.max(0, TOTAL_ENEMIES - spawnedCount) + enemies.length;
     ctx.fillStyle = 'rgba(230,238,248,0.90)';
     ctx.fillText('Remaining: ' + remaining, 16, 64);
 
-    // 円縮小ステップ
     const stepIndex = Math.min(arena.steps, Math.floor(elapsed / arena.stepEvery));
     ctx.fillText(`Arena: ${stepIndex}/${arena.steps}`, 16, 82);
   }
 
-  // ====== 初期画面 ======
   function showIntro(){
     running = false;
     centerTitle.textContent = 'シンプル撃ち合いゲーム';
     centerDesc.textContent =
-      `敵を全滅でクリア！（全${TOTAL_ENEMIES}体）
-` +
-      `円は5秒ごとに縮小（12段階）
-` +
+      `敵を全滅でクリア！（全${TOTAL_ENEMIES}体）\n` +
+      `敵HP：1/3/5発ランダム\n` +
+      `円は5秒ごとに縮小（12段階）\n` +
       `ドラッグで移動 / オート連射`;
     centerText.style.display = 'block';
     restartBtn.style.display = 'none';
@@ -725,11 +707,8 @@
 
   startBtn.addEventListener('click', startGame);
   restartBtn.addEventListener('click', startGame);
-
-  // タップで開始/再スタート
   canvas.addEventListener('click', () => { if(!running) startGame(); });
 
-  // タブ非アクティブ時：一時停止 → タップで再開
   document.addEventListener('visibilitychange', () => {
     if(document.hidden && running){
       showOverlay('一時停止', '画面に戻ったらタップで再開', true, '再開');
